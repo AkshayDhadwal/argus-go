@@ -82,6 +82,12 @@ func (h *slogHandler) Handle(ctx context.Context, r slog.Record) error {
 	if logged != nil {
 		kvs = append(kvs, attribute.String("error", logged.Error()))
 	}
+	if r.Level >= slog.LevelError && logged == nil && s.cfg.captureErrors {
+		if st := reqOf(ctx); st != nil {
+			m := truncate(strings.TrimSpace(r.Message), 300)
+			st.logged.CompareAndSwap(nil, &m) // the first one: that is the cause
+		}
+	}
 	if s.cfg.captureLogs && int(r.Level) >= s.cfg.logLevel {
 		emit(s, ctx, r.Time, r.Level, r.Message, kvs)
 	}

@@ -152,14 +152,21 @@ func (q *Request) Panic(v any) {
 }
 
 // End finishes the request: route is its template ("" if unknown); err, if not nil, is the error that ended it.
-// A 5xx with no error reported during the request is reported with the response's text (http.Error's message).
+// A 5xx with no error reported during the request is reported with, in this order: the message the request logged at
+// ERROR; the plain-text message of an http.Error (Content-Type text/plain); else just "HTTP 500". A JSON, HTML or any
+// other response body is never stored: it holds the customer's data (names, emails, addresses).
 func (q *Request) End(route string, err error) {
 	status := q.Status()
 	if status >= 500 && !q.state.reported.Load() {
 		if err != nil {
 			CaptureError(q.ctx, err)
 		} else {
-			msg := strings.TrimSpace(firstLine(q.rw.body.String()))
+			msg := ""
+			if l := q.state.logged.Load(); l != nil && *l != "" {
+				msg = *l
+			} else if isPlainText(q.rw.Header().Get("Content-Type")) {
+				msg = truncate(strings.TrimSpace(firstLine(q.rw.body.String())), 300)
+			}
 			if msg == "" {
 				msg = http.StatusText(status)
 			}
@@ -184,6 +191,13 @@ func (q *Request) End(route string, err error) {
 		q.span.End()
 	}
 	q.s.reqDur.Record(context.Background(), time.Since(q.start).Seconds(), metric.WithAttributes(attrs...))
+}
+
+// isPlainText: the response says it is text/plain (what http.Error sets), so its body is a message written for people,
+// not data. An empty Content-Type is not trusted: Go would sniff it, and what it holds is unknown.
+func isPlainText(contentType string) bool {
+	mt, _, _ := strings.Cut(contentType, ";")
+	return strings.EqualFold(strings.TrimSpace(mt), "text/plain")
 }
 
 func firstLine(s string) string {

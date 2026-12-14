@@ -23,6 +23,9 @@ type reqKey struct{}
 type reqState struct {
 	reported atomic.Bool
 	route    atomic.Pointer[string]
+	// logged is the first message logged at ERROR in this request without an error value (slog.ErrorContext(ctx, "payment
+	// gateway timed out")). A 5xx that nothing else explains is reported with it as its cause.
+	logged atomic.Pointer[string]
 }
 
 func reqOf(ctx context.Context) *reqState {

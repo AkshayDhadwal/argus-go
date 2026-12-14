@@ -13,7 +13,7 @@ import (
 )
 
 // Version is this package's version, sent as telemetry.distro.version.
-const Version = "0.1.0"
+const Version = "0.1.1"
 
 const defaultEndpoint = "https://app.onebyphantom.com/otlp"
 
