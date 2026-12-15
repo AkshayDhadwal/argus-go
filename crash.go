@@ -184,7 +184,15 @@ var (
 // crashRecord: "panic: runtime error: index out of range [5] with length 3", then the goroutines' stacks.
 func crashRecord(report string, at time.Time) otellog.Record {
 	typ, msg := "crash", strings.TrimSpace(firstLine(report))
-	if m := panicLine.FindStringSubmatch(report); m != nil {
+	m := panicLine.FindStringSubmatch(report)
+	if m == nil {
+		// debug.SetCrashOutput receives the goroutines' stacks of a runtime fatal error, not its "fatal error: ..." line (that one
+		// goes to standard error only; ticket #148): the reason is read from the frame that raised it.
+		if reason := fatalReason(report); reason != "" {
+			typ, msg = "fatal error", reason
+		}
+	}
+	if m != nil {
 		msg = strings.TrimSuffix(strings.TrimSpace(m[2]), " [recovered]")
 		switch {
 		case m[1] == "fatal error":
@@ -245,4 +253,24 @@ func sendSavedCrashes(s *state, dir string) {
 		s.errs.Emit(context.Background(), rec)
 		os.Remove(f)
 	}
+}
+
+var runningFrame = regexp.MustCompile(`(?m)^goroutine \d+ \[running[^\]]*\]:\n([^\n(]+)\(`)
+
+// fatalReason names what a runtime fatal error was, from the top frame of the goroutine that raised it. The runtime's own
+// words stay in the process's standard error; these are the ones the frame tells for certain.
+func fatalReason(report string) string {
+	m := runningFrame.FindStringSubmatch(report)
+	if m == nil {
+		return ""
+	}
+	fn := strings.TrimSpace(m[1])
+	switch {
+	case strings.Contains(fn, "maps.fatal"):
+		return "concurrent map access: a map was written by several goroutines at once, or read while it was written (the runtime says " +
+			`"concurrent map writes", "concurrent map read and map write" or "concurrent map iteration and map write")`
+	case fn == "runtime.throw" || fn == "runtime.fatal" || fn == "runtime.fatalthrow" || strings.HasPrefix(fn, "runtime.throw"):
+		return "fatal error raised by the Go runtime (see the stack; its message is in the process's standard error)"
+	}
+	return ""
 }
